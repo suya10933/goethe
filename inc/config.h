@@ -12,7 +12,7 @@
 							6,6,6,6,6,\
 							7,7,7,7,7,\
 							8,8,8,8,8,\
-							9,9,9,9,9\
+							9,9,9,9,9
 
 #define NU_DELAY			50
 #define NU_TANH				30
@@ -24,10 +24,9 @@
 #define EPOCHS				160
 
 #define SAMPLE_RATE			48000
-#define SEG_LEN				(48000*2)
+#define NSEG				16
 #define WARM_LEN			48000
-#define CHUNK_LEN			(SEG_LEN - WARM_LEN)
-#define VALID_RATIO			0.15
+#define CHUNK_LEN			4096
 
 #define LATENCY				3
 

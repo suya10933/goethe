@@ -55,8 +55,7 @@ int data_open(struct data *d, char *dry_path, char *wet_path)
 				"wav length differs (dry %u, wet %u), using shorter\n",
 				nd, nw);
 	d->n = nd < nw ? nd : nw;
-	d->n_train = (unsigned int)(d->n * (1.0 - VALID_RATIO));
-	if (d->n_train < SEG_LEN || d->n - d->n_train < SEG_LEN) {
+	if (d->n <= WARM_LEN + CHUNK_LEN) {
 		fprintf(stderr, "too short: %u frames\n", d->n);
 		goto fail;
 	}
@@ -65,9 +64,9 @@ int data_open(struct data *d, char *dry_path, char *wet_path)
 			(d->n - LATENCY) * sizeof(*d->wet));
 	memset(d->wet, 0, LATENCY * sizeof(*d->wet));
 
-	for (unsigned int i = 0; i < d->n_train; ++i)
+	for (unsigned int i = 0; i < d->n; ++i)
 		d->energy += d->wet[i] * d->wet[i];
-	d->energy /= (double)(d->n_train);
+	d->energy /= (double)(d->n);
 	if (d->energy < 1e-12) {
 		fprintf(stderr, "%s: wet is silent\n", wet_path);
 		goto fail;
@@ -84,14 +83,4 @@ void data_close(struct data *d)
 	free(d->dry);
 	free(d->wet);
 	memset(d, 0, sizeof(*d));
-}
-
-void data_get_pair(struct data *d, struct pair *p)
-{
-	unsigned int off = (unsigned int)(urand() * (double)(d->n_train - SEG_LEN + 1));
-
-	p->dry = &d->dry[off];
-	p->wet = &d->wet[off];
-	p->len = SEG_LEN;
-	p->off = off;
 }

@@ -13,6 +13,7 @@
 #include "train.h"
 #include "data.h"
 #include "model.h"
+#include "rand.h"
 
 struct adam {
 	double lr, b1, b2, eps;
@@ -21,10 +22,14 @@ struct adam {
 };
 
 struct trainer {
-	struct ctx c;
+	struct ctx c[NSEG];
 	struct adam opt;
-	double best_w[NSRC][NDST];
+	unsigned int dt_offset[NSEG];
+	double lseg[NSEG];
+	double gseg[NSEG][NP];
+	double best_w[NP];
 	double gmax;
+	double g[NP];
 };
 
 static void model_forward_step(struct model *m, struct ctx *c,
@@ -159,77 +164,100 @@ static double eval_esr(struct model *m, struct ctx *c, struct data *p)
 	return num / den;
 }
 
-
-static double train_segment(struct trainer *tr, struct model *m,
-	struct pair *p, double energy)
+static void warmup(struct model *m, struct ctx *c, double *in,
+	unsigned int off, unsigned int len)
 {
-	struct ctx *c = &tr->c;
-	double lsum = 0;
-	unsigned int n = 0;
-
 	ctx_reset(c);
-	model_forward(m, c, p->dry, c->out, p->off, WARM_LEN);
-	c->st[0] = c->st[WARM_LEN];
-
-	for (unsigned int off = WARM_LEN; off < p->len; off += CHUNK_LEN) {
-		unsigned int T = (p->len - off < CHUNK_LEN) ? p->len - off : CHUNK_LEN;
-
-		model_forward(m, c, &p->dry[off], c->out, p->off + off, T);
-		double L = loss_nmse(c->out, &p->wet[off], c->dout, T, energy);
-		if (!isfinite(L))
-			return NAN;
-
-		memset(c->g, 0, sizeof(c->g));
-		model_backward(m, c, c->dout, p->off + off, T);
-		double gn = grad_clip(&c->g[0][0], NP, CLIP_NORM);
-		if (gn > tr->gmax)
-			tr->gmax = gn;
-		adam_step(&tr->opt, &m->w[0][0], &c->g[0][0], NP);
-
-		c->st[0] = c->st[T];
-		lsum += L;
-		++n;
+	for (unsigned int i = 0; i < len; i += CHUNK_LEN) {
+		unsigned int t = (len - i < CHUNK_LEN) ? len - i : CHUNK_LEN;
+		model_forward(m, c, &in[off + i], c->out, off + i, t);
+		c->st[0] = c->st[t];
 	}
-
-	return lsum / n;
 }
 
 double train(struct model *m, struct data *data_train, struct data *data_test)
 {
 	struct trainer *tr = calloc(1, sizeof(*tr));
-	struct pair p;
 	double best = NAN;
-	unsigned int nseg = data_train->n_train / SEG_LEN;
+	unsigned int nchunk = (data_train->n - WARM_LEN - CHUNK_LEN) / (NSEG * CHUNK_LEN);
+	unsigned int seg_len = nchunk * CHUNK_LEN;
 	unsigned int stall = 0, recover = 0;
+
 	if (!tr) return NAN;
-	if (ctx_init(&tr->c)) {
-		free(tr);
-		return NAN;
-	}
 	tr->opt = (struct adam){
 		.lr = LR_INIT,
 		.b1 = 0.9,
 		.b2 = 0.999,
 		.eps = 1e-8,
 	};
-	
-	best = eval_esr(m, &tr->c, data_test);
+	for (unsigned int i = 0; i < NSEG; ++i) {
+		if (ctx_init(&tr->c[i])) {
+			while (i--) ctx_free(&tr->c[i]);
+			free(tr);
+			return NAN;
+		}
+	}
+
+	best = eval_esr(m, &tr->c[0], data_test);
 	memcpy(tr->best_w, m->w, sizeof(m->w));
 
 	for (unsigned int ep = 1; ep <= EPOCHS; ++ep) {
 		double lsum = 0, esr = NAN;
-		unsigned int s = 0;
+		int diverged = 0;
+		unsigned int phase = (unsigned int)(urand() * CHUNK_LEN);
 
 		tr->gmax = 0;
-		for (; s < nseg; ++s) {
-			data_get_pair(data_train, &p);
-			double L = train_segment(tr, m, &p, data_train->energy);
-			if (!isfinite(L))
-				break;
-			lsum += L;
+		for (unsigned int seg = 0; seg < NSEG; ++seg) {
+			tr->dt_offset[seg] = seg * seg_len + phase;
+			warmup(m, &tr->c[seg], data_train->dry, tr->dt_offset[seg], WARM_LEN);
+			tr->dt_offset[seg] += WARM_LEN;
 		}
-		if (s == nseg)
-			esr = eval_esr(m, &tr->c, data_test);
+
+		for (unsigned int cnk = 0; cnk < nchunk; ++cnk) {
+
+			for (unsigned int seg = 0; seg < NSEG; ++seg) {
+				struct ctx *c = &tr->c[seg];
+				unsigned int off = tr->dt_offset[seg];
+
+				model_forward(m, c, &data_train->dry[off]
+					, c->out, off, CHUNK_LEN);
+				tr->lseg[seg] = loss_nmse(c->out, &data_train->wet[off],
+					c->dout, CHUNK_LEN, data_train->energy);
+				memset(c->g, 0, sizeof(c->g));
+				model_backward(m, c, c->dout, off, CHUNK_LEN);
+				memcpy(tr->gseg[seg], c->g, sizeof(c->g));
+				c->st[0] = c->st[CHUNK_LEN];
+				tr->dt_offset[seg] += CHUNK_LEN;
+			}
+
+			double l = 0;
+			memset(tr->g, 0, sizeof(tr->g));
+			for (unsigned int seg = 0; seg < NSEG; ++seg) {
+				if (!isfinite(tr->lseg[seg])) {
+					diverged = 1;
+					break;
+				}
+				l += tr->lseg[seg];
+				for (unsigned int i = 0; i < NP; ++i)
+					tr->g[i] += tr->gseg[seg][i];
+			}
+			if (diverged)
+				break;
+			for (unsigned int i = 0; i < NP; ++i)
+				tr->g[i] /= NSEG;
+
+			double gn = grad_clip(tr->g, NP, CLIP_NORM);
+			if (!isfinite(gn)) {
+				diverged = 1;
+				break;
+			}
+			if (gn > tr->gmax)
+				tr->gmax = gn;
+			adam_step(&tr->opt, &m->w[0][0], tr->g, NP);
+			lsum += l / nchunk;
+		}
+		if (!diverged)
+			esr = eval_esr(m, &tr->c[0], data_test);
 
 		if (!isfinite(esr)) {
 			if (++recover > MAX_RECOVER) {
@@ -256,15 +284,18 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 		}
 
 		printf("ep %u train %.5f valid %.5f lr %.1e |g|max %6.2f\n",
-			ep, lsum / nseg, esr, tr->opt.lr, tr->gmax);
+			ep, lsum / NSEG, esr, tr->opt.lr, tr->gmax);
 		fflush(stdout);
 
 		if (tr->opt.lr < LR_MIN)
 			break;
 	}
-	
+
 	memcpy(m->w, tr->best_w, sizeof(m->w));
-	ctx_free(&tr->c);
+	for (unsigned int i = 0; i < NSEG; ++i) {
+		ctx_free(&tr->c[i]);
+	}
 	free(tr);
+
 	return best;
 }

@@ -14,7 +14,7 @@ LDFLAGS		:= -lm -pthread #-lasan -g
 .PHONY: all
 all: $(TARGET)
 
-$(OBJS): $(wildcard inc/*j)
+$(OBJS): $(wildcard inc/*.h)
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
