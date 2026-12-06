@@ -32,6 +32,13 @@ struct trainer {
 	double g[NP];
 };
 
+struct job {
+	struct trainer *tr;
+	struct model *m;
+	struct data *d;
+	unsigned int next;
+};
+
 static void model_forward_step(struct model *m, struct ctx *c,
 	unsigned int t, double *in, double *out,
 	struct model_state *prev, struct model_state *cur)
@@ -175,6 +182,63 @@ static void warmup(struct model *m, struct ctx *c, double *in,
 	}
 }
 
+static void seg_step(struct trainer *tr, struct model *m,
+	struct data *d, unsigned int seg)
+{
+	struct ctx *c = &tr->c[seg];
+	unsigned int off = tr->dt_offset[seg];
+
+	model_forward(m, c, &d->dry[off], c->out, off, CHUNK_LEN);
+	tr->lseg[seg] = loss_nmse(c->out, &d->wet[off], c->dout,
+		CHUNK_LEN, d->energy);
+	memset(c->g, 0, sizeof(c->g));
+	model_backward(m, c, c->dout, off, CHUNK_LEN);
+	memcpy(tr->gseg[seg], c->g, sizeof(c->g));
+	c->st[0] = c->st[CHUNK_LEN];
+	tr->dt_offset[seg] += CHUNK_LEN;
+}
+
+static unsigned int job_take(struct job *j)
+{
+	return __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+}
+
+static void *chunk_worker(void *arg)
+{
+	struct job *j = arg;
+	unsigned int seg;
+
+	while ((seg = job_take(j)) < NSEG)
+		seg_step(j->tr, j->m, j->d, seg);
+	return NULL;
+}
+
+static void *warmup_worker(void *arg)
+{
+	struct job *j = arg;
+	unsigned int seg;
+
+	while ((seg = job_take(j)) < NSEG) {
+		warmup(j->m, &j->tr->c[seg], j->d->dry, j->tr->dt_offset[seg], WARM_LEN);
+		j->tr->dt_offset[seg] += WARM_LEN;
+	}
+	return NULL;
+}
+
+static void run_threads(void *(*fn)(void *), struct job *j)
+{
+	pthread_t th[NTHREAD];
+	int n = 0;
+
+	j->next = 0;
+	for (; n < NTHREAD - 1; ++n)
+		if (pthread_create(&th[n], NULL, fn, j))
+			break;
+	fn(j);
+	for (int i = 0; i < n; ++i)
+		pthread_join(th[i], NULL);
+}
+
 double train(struct model *m, struct data *data_train, struct data *data_test)
 {
 	struct trainer *tr = calloc(1, sizeof(*tr));
@@ -184,6 +248,11 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 	unsigned int stall = 0, recover = 0;
 
 	if (!tr) return NAN;
+	struct job job = {
+		.tr = tr,
+		.m = m,
+		.d = data_train,
+	};
 	tr->opt = (struct adam){
 		.lr = LR_INIT,
 		.b1 = 0.9,
@@ -207,14 +276,14 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 		unsigned int phase = (unsigned int)(urand() * CHUNK_LEN);
 
 		tr->gmax = 0;
-		for (unsigned int seg = 0; seg < NSEG; ++seg) {
+		for (unsigned int seg = 0; seg < NSEG; ++seg)
 			tr->dt_offset[seg] = seg * seg_len + phase;
-			warmup(m, &tr->c[seg], data_train->dry, tr->dt_offset[seg], WARM_LEN);
-			tr->dt_offset[seg] += WARM_LEN;
-		}
+		run_threads(warmup_worker, &job);
 
 		for (unsigned int cnk = 0; cnk < nchunk; ++cnk) {
 
+			run_threads(chunk_worker, &job);
+			/*
 			for (unsigned int seg = 0; seg < NSEG; ++seg) {
 				struct ctx *c = &tr->c[seg];
 				unsigned int off = tr->dt_offset[seg];
@@ -229,6 +298,7 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 				c->st[0] = c->st[CHUNK_LEN];
 				tr->dt_offset[seg] += CHUNK_LEN;
 			}
+			*/
 
 			double l = 0;
 			memset(tr->g, 0, sizeof(tr->g));
