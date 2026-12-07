@@ -23,16 +23,20 @@ static double *load_wav(char *path, unsigned int *frame)
 		fprintf(stderr, "%s: cannot read wav\n", path);
 		return NULL;
 	}
-	if (rate != SAMPLE_RATE || ch != 1) {
-		fprintf(stderr, "%s: %u Hz %u ch (need %d Hz 1 ch)\n",
-				path, rate, ch, SAMPLE_RATE);
+	if (rate != SAMPLE_RATE) {
+		fprintf(stderr, "%s: %u Hz (need %d Hz)\n", path, rate, SAMPLE_RATE);
 		drwav_free(f, NULL);
 		return NULL;
 	}
 	double *d = malloc((unsigned int)n * sizeof(*d));
-	if (d)
-		for (unsigned int i = 0; i < (unsigned int)n; ++i)
-			d[i] = f[i];
+	if (!d) {
+		perror("malloc");
+		return NULL;
+	}
+	if (ch != 1)
+		printf("%s: %u ch detected. using first channel.\n", path, ch);
+	for (unsigned int i = 0; i < (unsigned int)n; ++i)
+		d[i] = f[i * ch];
 
 	drwav_free(f, NULL);
 	*frame = (unsigned int)n;
