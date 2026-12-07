@@ -1,26 +1,38 @@
 # Makefile
 
-CC			:= gcc
+CC				:= gcc
 
-BUILD_DIR	:= ./out
-TARGET		:= $(BUILD_DIR)/goethe
+BUILD_DIR		:= ./out
+TARGET			:= $(BUILD_DIR)/goethe
+TARGET_TOOLS	:= $(BUILD_DIR)/gen_dry
 
-SRCS		:= export.c units.c model.c train.c data.c rand.c goethe.c
-OBJS		= $(SRCS:%.c=$(BUILD_DIR)/%.o)
+SRCS			:= export.c data.c rand.c units.c model.c train.c goethe.c
+TOOLS_SRCS		:= data.c rand.c gen_dry.c
 
-CFLAGS		:= -std=c99 -Wall -Wextra -O3 -march=native -pthread -I./inc/ #-g -fsanitize=address,undefined 
-LDFLAGS		:= -lm -pthread #-lasan -g
+OBJS			= $(SRCS:%.c=$(BUILD_DIR)/%.o)
+TOOLS_OBJS		= $(TOOLS_SRCS:%.c=$(BUILD_DIR)/%.o)
+
+CFLAGS			:= -std=c99 -Wall -Wextra -O3 -march=native -pthread -I./inc/
+LDFLAGS			:= -lm -pthread
 
 .PHONY: all
-all: $(TARGET)
+all: $(TARGET) $(TARGET_TOOLS)
 
-$(OBJS): $(wildcard inc/*.h)
+.PHONY: tools
+tools: $(TARGET_TOOLS)
+
+$(OBJS) $(TOOLS_OBJS): $(wildcard inc/*.h)
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/%.o: %.c
+$(TARGET_TOOLS): $(TOOLS_OBJS)
+	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
+
+$(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
+
+$(BUILD_DIR)/%.o: %.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ -c $<
 
 .PHONY: clean

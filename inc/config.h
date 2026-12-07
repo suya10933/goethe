@@ -24,6 +24,7 @@
 #define EPOCHS				160
 
 #define SAMPLE_RATE			48000
+#define VALID_R				0.10
 #define NSEG				16
 #define WARM_LEN			48000
 #define CHUNK_LEN			4096

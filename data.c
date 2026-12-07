@@ -13,7 +13,7 @@
 #define DR_WAV_IMPLEMENTATION
 #include "dr_wav.h"
 
-static double *load_wav(char *path, unsigned int *frame)
+double *load_wav(char *path, unsigned int *frame)
 {
 	unsigned int ch, rate;
 	drwav_uint64 n;
