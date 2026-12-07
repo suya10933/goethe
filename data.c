@@ -43,48 +43,77 @@ double *load_wav(char *path, unsigned int *frame)
 	return d;
 }
 
-int data_open(struct data *d, char *dry_path, char *wet_path)
+static double mean_sq(const double *x, unsigned int n)
 {
-	unsigned int nd = 0;
-	unsigned int nw = 0;
+	double e = 0;
+	for (unsigned int i = 0; i < n; ++i)
+		e += x[i] * x[i];
+	return e / n;
+}
 
-	memset(d, 0, sizeof(*d));
-	d->dry = load_wav(dry_path, &nd);
-	d->wet = load_wav(wet_path, &nw);
-	if (!d->dry || !d->wet)
+int dataset_open(struct dataset *ds, char *dry_path, char *wet_path)
+{
+	struct data *a = &ds->all;
+	unsigned int nd = 0, nw = 0;
+	unsigned int min_n, valid_n, train_n, split, end;
+
+	memset(ds, 0, sizeof(*ds));
+	a->dry = load_wav(dry_path, &nd);
+	a->wet = load_wav(wet_path, &nw);
+	if (!a->dry || !a->wet)
 		goto fail;
 
-	if (nd != nw)
-		fprintf(stderr,
-				"wav length differs (dry %u, wet %u), using shorter\n",
+	min_n = nd / NSEG;
+	valid_n = valid_len(min_n);
+	train_n = min_n - valid_n;
+	split = NSEG * train_n;
+	end = NSEG * min_n;
+
+	if (nd % NSEG)
+		fprintf(stderr, "%s: %u frames, not a multiple of NSEG (%d)\n",
+				dry_path, nd, NSEG);
+	if (nd != nw) {
+		fprintf(stderr, "length differs: dry=%u, wet=%u\n",
 				nd, nw);
-	d->n = nd < nw ? nd : nw;
-	if (d->n <= WARM_LEN + CHUNK_LEN) {
-		fprintf(stderr, "too short: %u frames\n", d->n);
+		goto fail;
+	}
+	if (train_n < WARM_LEN + 2 * CHUNK_LEN || valid_n == 0) {
+		fprintf(stderr, "too short: train %u, valid %u frames per seg\n",
+				train_n, valid_n);
 		goto fail;
 	}
 
-	memmove(&d->wet[LATENCY], d->wet,
-			(d->n - LATENCY) * sizeof(*d->wet));
-	memset(d->wet, 0, LATENCY * sizeof(*d->wet));
+	a->n = end;
+	memmove(&a->wet[LATENCY], a->wet, (end - LATENCY) * sizeof(*a->wet));
+	memset(a->wet, 0, LATENCY * sizeof(*a->wet));
 
-	for (unsigned int i = 0; i < d->n; ++i)
-		d->energy += d->wet[i] * d->wet[i];
-	d->energy /= (double)(d->n);
-	if (d->energy < 1e-12) {
+	ds->train = (struct data){
+		.dry = a->dry,
+		.wet = a->wet,
+		.n = split,
+		.energy = mean_sq(a->wet, split),
+	};
+	ds->valid = (struct data){
+		.dry = a->dry + split - WARM_LEN,
+		.wet = a->wet + split - WARM_LEN,
+		.n = end - split + WARM_LEN,
+		.energy = mean_sq(a->wet + split, end - split),
+	};
+	if (ds->train.energy < 1e-12 || ds->valid.energy <1e-12) {
 		fprintf(stderr, "%s: wet is silent\n", wet_path);
 		goto fail;
 	}
+	printf("seg %u = train %u + valid %u, split at %u / %u\n",
+		min_n, train_n, valid_n, split, end);
 	return 0;
-
 fail:
-	data_close(d);
+	dataset_close(ds);
 	return -EINVAL;
 }
 
-void data_close(struct data *d)
+void dataset_close(struct dataset *ds)
 {
-	free(d->dry);
-	free(d->wet);
-	memset(d, 0, sizeof(*d));
+	free(ds->all.dry);
+	free(ds->all.wet);
+	memset(ds, 0, sizeof(*ds));
 }

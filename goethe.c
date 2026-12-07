@@ -17,33 +17,28 @@ static struct model m;
 
 int main(int argc, char *argv[])
 {
-	if (argc != 6)
+	if (argc != 4)
 		goto usage;
 
-	struct data data_train;
-	struct data data_test;
+	struct dataset ds;
 	unsigned long long seed = (unsigned long long)time(NULL);
 	init_rand(seed);
 
-	if (data_open(&data_train, argv[1], argv[2]))
-		return 1;
-	if (data_open(&data_test, argv[3], argv[4]))
+	if (dataset_open(&ds, argv[1], argv[2]))
 		return 1;
 	model_init_weights(&m);
 
-	double best = train(&m, &data_train, &data_test);
+	double best = train(&m, &ds.train, &ds.valid);
 	printf("best: %f\n", best);
 
-	model_export_faust(&m, argv[5]);
+	model_export_faust(&m, argv[3]);
 
-	data_close(&data_train);
-	data_close(&data_test);
+	dataset_close(&ds);
 	return 0;
 
 usage:
 	printf("usage: %s "
-		"<TRAIN_DRY_WAV_PATH> <TRAIN_WET_WAV_PATH> "
-		"<TEST_DRY_WAV_PATH> <TEST_WET_WAV_PATH> "
+		"<DRY_WAV_PATH> <WET_WAV_PATH> "
 		"<FAUST_PATH>\n", argv[0]);
 	return 1;
 }

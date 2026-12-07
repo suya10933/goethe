@@ -57,7 +57,7 @@ int main(int argc, char *argv[])
 	for (unsigned int seg = 0; seg < NSEG; ++seg)
 		if (min_n > seg_n[seg])
 			min_n = seg_n[seg];
-	valid_n = min_n * VALID_R;
+	valid_n = valid_len(min_n);
 	train_n = min_n - valid_n;
 	dry_n = min_n * NSEG;
 

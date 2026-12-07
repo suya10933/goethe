@@ -243,8 +243,8 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 {
 	struct trainer *tr = calloc(1, sizeof(*tr));
 	double best = NAN;
-	unsigned int nchunk = (data_train->n - WARM_LEN - CHUNK_LEN) / (NSEG * CHUNK_LEN);
-	unsigned int seg_len = nchunk * CHUNK_LEN;
+	unsigned int seg_len = data_train->n / NSEG;
+	unsigned int nchunk = (seg_len - WARM_LEN - CHUNK_LEN) / CHUNK_LEN;
 	unsigned int stall = 0, recover = 0;
 
 	if (!tr) return NAN;
@@ -283,22 +283,6 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 		for (unsigned int cnk = 0; cnk < nchunk; ++cnk) {
 
 			run_threads(chunk_worker, &job);
-			/*
-			for (unsigned int seg = 0; seg < NSEG; ++seg) {
-				struct ctx *c = &tr->c[seg];
-				unsigned int off = tr->dt_offset[seg];
-
-				model_forward(m, c, &data_train->dry[off]
-					, c->out, off, CHUNK_LEN);
-				tr->lseg[seg] = loss_nmse(c->out, &data_train->wet[off],
-					c->dout, CHUNK_LEN, data_train->energy);
-				memset(c->g, 0, sizeof(c->g));
-				model_backward(m, c, c->dout, off, CHUNK_LEN);
-				memcpy(tr->gseg[seg], c->g, sizeof(c->g));
-				c->st[0] = c->st[CHUNK_LEN];
-				tr->dt_offset[seg] += CHUNK_LEN;
-			}
-			*/
 
 			double l = 0;
 			memset(tr->g, 0, sizeof(tr->g));
