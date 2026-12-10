@@ -8,6 +8,7 @@
 #include "common.h"
 #include "dr_wav.h"
 #include "data.h"
+#include "log.h"
 
 #undef PATH_MAX
 #define PATH_MAX			32
@@ -63,7 +64,7 @@ int main(int argc, char *argv[])
 
 	dry = malloc(dry_n * sizeof(*dry));
 	if (!dry) {
-		fprintf(stderr, "dry: malloc failed\n");
+		perro("dry: malloc failed.\n");
 		ret = 1;
 		goto free_and_exit;
 	}
@@ -78,13 +79,13 @@ int main(int argc, char *argv[])
 
 	frames = malloc(dry_n * sizeof(*frames));
 	if (!frames) {
-		fprintf(stderr, "frames: malloc failed\n");
+		perro("frames: malloc failed.\n");
 		ret = 1;
 		goto free_and_exit;
 	}
 
 	if (!drwav_init_file_write(&dw, "dry.wav", &format, NULL)) {
-		fprintf(stderr, "dry.wav: cannot open for writing\n");
+		perro("dry.wav: cannot open for writing.\n");
 		ret = 1;
 		goto free_and_exit;
 	}

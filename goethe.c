@@ -12,6 +12,7 @@
 #include "rand.h"
 #include "train.h"
 #include "export.h"
+#include "log.h"
 
 static struct model m;
 
@@ -23,13 +24,14 @@ int main(int argc, char *argv[])
 	struct dataset ds;
 	unsigned long long seed = (unsigned long long)time(NULL);
 	init_rand(seed);
+	init_log();
 
 	if (dataset_open(&ds, argv[1], argv[2]))
 		return 1;
 	model_init_weights(&m);
 
 	double best = train(&m, &ds.train, &ds.valid);
-	printf("best: %f\n", best);
+	pinfo("best: %f\n", best);
 
 	model_export_faust(&m, argv[3]);
 

@@ -9,6 +9,7 @@
 #include "common.h"
 #include "rand.h"
 #include "data.h"
+#include "log.h"
 
 #define DR_WAV_IMPLEMENTATION
 #include "dr_wav.h"
@@ -20,21 +21,21 @@ double *load_wav(char *path, unsigned int *frame)
 	float *f =
 		drwav_open_file_and_read_pcm_frames_f32(path, &ch, &rate, &n, NULL);
 	if (!f) {
-		fprintf(stderr, "%s: cannot read wav\n", path);
+		perro("%s: cannot read wav\n", path);
 		return NULL;
 	}
 	if (rate != SAMPLE_RATE) {
-		fprintf(stderr, "%s: %u Hz (need %d Hz)\n", path, rate, SAMPLE_RATE);
+		perro("%s: %u Hz (need %d Hz)\n", path, rate, SAMPLE_RATE);
 		drwav_free(f, NULL);
 		return NULL;
 	}
 	double *d = malloc((unsigned int)n * sizeof(*d));
 	if (!d) {
-		perror("malloc");
+		perro("load_wav: malloc failed.\n");
 		return NULL;
 	}
 	if (ch != 1)
-		printf("%s: %u ch detected. using first channel.\n", path, ch);
+		pwarn("%s: %u ch detected. using first channel.\n", path, ch);
 	for (unsigned int i = 0; i < (unsigned int)n; ++i)
 		d[i] = f[i * ch];
 
@@ -70,16 +71,15 @@ int dataset_open(struct dataset *ds, char *dry_path, char *wet_path)
 	end = NSEG * min_n;
 
 	if (nd % NSEG)
-		fprintf(stderr, "%s: %u frames, not a multiple of NSEG (%d)\n",
+		perro("%s: %u frames, not a multiple of NSEG (%d)\n",
 				dry_path, nd, NSEG);
 	if (nd != nw) {
-		fprintf(stderr, "length differs: dry=%u, wet=%u\n",
-				nd, nw);
+		perro("length differs: dry=%u, wet=%u\n", nd, nw);
 		goto fail;
 	}
 	if (train_n < WARM_LEN + 2 * CHUNK_LEN || valid_n == 0) {
-		fprintf(stderr, "too short: train %u, valid %u frames per seg\n",
-				train_n, valid_n);
+		perro("too short: train %u, valid %u frames per seg.\n",
+			  train_n, valid_n);
 		goto fail;
 	}
 
@@ -100,10 +100,10 @@ int dataset_open(struct dataset *ds, char *dry_path, char *wet_path)
 		.energy = mean_sq(a->wet + split, end - split),
 	};
 	if (ds->train.energy < 1e-12 || ds->valid.energy <1e-12) {
-		fprintf(stderr, "%s: wet is silent\n", wet_path);
+		perro("%s: wet is silent.\n", wet_path);
 		goto fail;
 	}
-	printf("seg %u = train %u + valid %u, split at %u / %u\n",
+	pinfo("dataset_open: seg %u = train %u + valid %u, split at %u / %u\n",
 		min_n, train_n, valid_n, split, end);
 	return 0;
 fail:

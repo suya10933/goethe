@@ -14,6 +14,7 @@
 #include "data.h"
 #include "model.h"
 #include "rand.h"
+#include "log.h"
 
 struct adam {
 	double lr, b1, b2, eps;
@@ -315,7 +316,7 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 
 		if (!isfinite(esr)) {
 			if (++recover > MAX_RECOVER) {
-				fprintf(stderr, "diverged. giving up...\n");
+				perro("train: diverged. giving up...\n");
 				break;
 			}
 			memcpy(m->w, tr->best_w, sizeof(m->w));
@@ -337,7 +338,7 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 			stall = 0;
 		}
 
-		printf("ep %u train %.5f valid %.5f lr %.1e |g|max %6.2f\n",
+		pinfo("ep %u train %.5f valid %.5f lr %.1e |g|max %6.2f\n",
 			ep, lsum / NSEG, esr, tr->opt.lr, tr->gmax);
 		fflush(stdout);
 
