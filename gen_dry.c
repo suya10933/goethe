@@ -34,6 +34,8 @@ int main(int argc, char *argv[])
 	format.bitsPerSample	= 32;
 	drwav dw;
 
+	init_log();
+
 	if (argc == NSEG + 1)
 		for (unsigned int seg = 0; seg < NSEG; ++seg)
 			path[seg] = argv[seg + 1];
@@ -108,5 +110,9 @@ free_and_exit:
 		free(frames);
 	return ret;
 usage:
+	printf("usage: %s "
+		"<DRY_WAV0> <DRY_WAV1> ... <DRY_WAV[NSEG]>\n"
+		"or no args with dry[0..NSEG].wav files in the "
+		"same directory.\n", argv[0]);
 	return 1;
 }
