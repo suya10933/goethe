@@ -25,9 +25,6 @@ struct adam {
 struct trainer {
 	struct ctx c[NSEG];
 	struct adam opt;
-	unsigned int dt_offset[NSEG];
-	double lseg[NSEG];
-	double gseg[NSEG][NP];
 	double best_w[NP];
 	double gmax;
 	double g[NP];
@@ -41,32 +38,35 @@ struct job {
 };
 
 static void model_forward_step(struct model *m, struct ctx *c,
-	unsigned int t, double *in, double *out,
-	struct model_state *prev, struct model_state *cur)
+	struct data *d)
 {
-	memcpy(cur->x, prev->y, sizeof(prev->y));
-	cur->x[SRC_TAP] = in[0];
-	memcpy(&cur->x[SRC_TAP + 1], &prev->x[SRC_TAP],
+	struct model_state *st_prev = &c->st[c->steps];
+	struct model_state *st_cur = &c->st[c->steps + 1];
+	memcpy(st_cur->x, st_prev->y, sizeof(st_prev->y));
+	st_cur->x[SRC_TAP] = d->dry[c->location];
+	memcpy(&st_cur->x[SRC_TAP + 1], &st_prev->x[SRC_TAP],
 		   sizeof(double) * (NTAP - 1));
 
-	memset(&cur->z, 0, sizeof(cur->z));
+	memset(&st_cur->z, 0, sizeof(st_cur->z));
 	for (int s = 0; s < NSRC; ++s)
 		for (int d = 0; d < NDST; ++d)
-			cur->z[d] += m->w[s][d] * cur->x[s];
+			st_cur->z[d] += m->w[s][d] * st_cur->x[s];
 
 	for (int u = 0; u < NU; ++u)
-		c->u[u]->ops->forward(c->u[u], t, &cur->z[c->in_off[u]],
-							  &cur->y[c->out_off[u]]);
+		c->u[u]->ops->forward(c->u[u], c->location, &st_cur->z[c->in_off[u]],
+							  &st_cur->y[c->out_off[u]]);
 
-	out[0] = cur->z[DST_OUT];
+	c->out[c->steps] = st_cur->z[DST_OUT];
+	++c->steps;
+	++c->location;
 }
 
 static void model_forward(struct model *m, struct ctx *c,
-	double *in, double *out, unsigned int off, unsigned int T)
+	struct data *d, unsigned int steps)
 {
-	for (unsigned int t = 0; t < T; ++t)
-		model_forward_step(m, c, off + t, &in[t], &out[t],
-			&c->st[t], &c->st[t+1]);
+	c->steps = 0;
+	for (unsigned int step = 0; step < steps; ++step)
+		model_forward_step(m, c, d);
 }
 
 static void model_backward(struct model *m, struct ctx *c,
@@ -74,6 +74,9 @@ static void model_backward(struct model *m, struct ctx *c,
 {
 	double dy[NUO] = {0};
 	double dz[NDST];
+	double g[NSRC][NDST];
+
+	memset(g, 0, sizeof(g));
 
 	for (int i = 0; i < NU; ++i)
 		if (c->u[i]->ops->backward_begin)
@@ -96,13 +99,14 @@ static void model_backward(struct model *m, struct ctx *c,
 		for (int s = 0; s < NSRC; ++s) {
 			double acc = 0;
 			for (int d = 0; d < NDST; ++d) {
-				c->g[s][d] += st->x[s] * dz[d];
+				g[s][d] += st->x[s] * dz[d];
 				acc += m->w[s][d] * dz[d];
 			}
 			if (s < NUO)
 				dy[s] = acc;
 		}
 	}
+	memcpy(c->gseg, g, sizeof(g));
 }
 
 static double loss_nmse(double *out, double *tg,
@@ -149,54 +153,48 @@ static void adam_reset_moment(struct adam *a)
 	a->t = 0;
 }
 
-static double eval_esr(struct model *m, struct ctx *c, struct data *p)
+static double eval_esr(struct model *m, struct ctx *c, struct data *d)
 {
 	double num = 0, den = 0;
 
 	ctx_reset(c);
-	for (unsigned int off = 0; off < p->n; off += CHUNK_LEN) {
-		unsigned int T =
-			(p->n - off < CHUNK_LEN) ? p->n - off : CHUNK_LEN;
+	for (unsigned int off = 0; off < d->n; off += CHUNK_LEN) {
+		c->location = off;
+		unsigned int steps =
+			(d->n - off < CHUNK_LEN) ? d->n - off : CHUNK_LEN;
 		
-		model_forward(m, c, &p->dry[off], c->out, off, T);
-		for (unsigned int t = 0; t < T; ++t) {
-			if (off + t < WARM_LEN)
+		model_forward(m, c, d, steps);
+		for (unsigned int step = 0; step < steps; ++step) {
+			if (off + step < WARM_LEN)
 				continue;
-			double y = p->wet[off + t];
-			double e = c->out[t] - y;
+			double y = d->wet[off + step];
+			double e = c->out[step] - y;
 			num += e * e;
 			den += y * y;
 		}
-		c->st[0] = c->st[T];
+		c->st[0] = c->st[steps];
 	}
 	return num / den;
 }
 
-static void warmup(struct model *m, struct ctx *c, double *in,
-	unsigned int off, unsigned int len)
+static void warmup(struct model *m, struct ctx *c, struct data *d)
 {
 	ctx_reset(c);
-	for (unsigned int i = 0; i < len; i += CHUNK_LEN) {
-		unsigned int t = (len - i < CHUNK_LEN) ? len - i : CHUNK_LEN;
-		model_forward(m, c, &in[off + i], c->out, off + i, t);
-		c->st[0] = c->st[t];
+	for (unsigned int i = 0; i < WARM_LEN; i += CHUNK_LEN) {
+		unsigned int steps = (WARM_LEN - i < CHUNK_LEN) ? WARM_LEN - i : CHUNK_LEN;
+		model_forward(m, c, d, steps);
+		c->st[0] = c->st[steps];
 	}
 }
 
-static void seg_step(struct trainer *tr, struct model *m,
-	struct data *d, unsigned int seg)
+static void seg_step(struct model *m, struct ctx *c, struct data *d)
 {
-	struct ctx *c = &tr->c[seg];
-	unsigned int off = tr->dt_offset[seg];
-
-	model_forward(m, c, &d->dry[off], c->out, off, CHUNK_LEN);
-	tr->lseg[seg] = loss_nmse(c->out, &d->wet[off], c->dout,
+	unsigned int loc = c->location;
+	model_forward(m, c, d, CHUNK_LEN);
+	c->loss = loss_nmse(c->out, &d->wet[loc], c->dout,
 		CHUNK_LEN, d->energy);
-	memset(c->g, 0, sizeof(c->g));
-	model_backward(m, c, c->dout, off, CHUNK_LEN);
-	memcpy(tr->gseg[seg], c->g, sizeof(c->g));
+	model_backward(m, c, c->dout, loc, CHUNK_LEN);
 	c->st[0] = c->st[CHUNK_LEN];
-	tr->dt_offset[seg] += CHUNK_LEN;
 }
 
 static unsigned int job_take(struct job *j)
@@ -210,7 +208,7 @@ static void *chunk_worker(void *arg)
 	unsigned int seg;
 
 	while ((seg = job_take(j)) < NSEG)
-		seg_step(j->tr, j->m, j->d, seg);
+		seg_step(j->m, &j->tr->c[seg], j->d);
 	return NULL;
 }
 
@@ -220,8 +218,7 @@ static void *warmup_worker(void *arg)
 	unsigned int seg;
 
 	while ((seg = job_take(j)) < NSEG) {
-		warmup(j->m, &j->tr->c[seg], j->d->dry, j->tr->dt_offset[seg], WARM_LEN);
-		j->tr->dt_offset[seg] += WARM_LEN;
+		warmup(j->m, &j->tr->c[seg], j->d);
 	}
 	return NULL;
 }
@@ -278,7 +275,7 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 
 		tr->gmax = 0;
 		for (unsigned int seg = 0; seg < NSEG; ++seg)
-			tr->dt_offset[seg] = seg * seg_len + phase;
+			tr->c[seg].location = seg * seg_len + phase;
 		run_threads(warmup_worker, &job);
 
 		for (unsigned int cnk = 0; cnk < nchunk; ++cnk) {
@@ -288,13 +285,13 @@ double train(struct model *m, struct data *data_train, struct data *data_test)
 			double l = 0;
 			memset(tr->g, 0, sizeof(tr->g));
 			for (unsigned int seg = 0; seg < NSEG; ++seg) {
-				if (!isfinite(tr->lseg[seg])) {
+				if (!isfinite(tr->c[seg].loss)) {
 					diverged = 1;
 					break;
 				}
-				l += tr->lseg[seg];
+				l += tr->c[seg].loss;
 				for (unsigned int i = 0; i < NP; ++i)
-					tr->g[i] += tr->gseg[seg][i];
+					tr->g[i] += tr->c[seg].gseg[i];
 			}
 			if (diverged)
 				break;

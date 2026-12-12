@@ -21,7 +21,10 @@ struct ctx {
 	unsigned int in_off[NU], out_off[NU];
 	struct model_state st[CHUNK_LEN + 1];
 	double out[CHUNK_LEN], dout[CHUNK_LEN];
-	double g[NSRC][NDST];
+	double gseg[NP];
+	unsigned int steps;
+	unsigned int location;
+	double loss;
 };
 
 void model_init_weights(struct model *m);
