@@ -32,16 +32,13 @@ int main(int argc, char *argv[])
 	while ((opt = getopt(argc, argv, "d:w:o:s:")) != -1) {
 		switch (opt) {
 		case 'd':
-			dry_path = malloc(strlen(optarg));
-			memcpy(dry_path, optarg, strlen(optarg));
+			dry_path = optarg;
 			break;
 		case 'w':
-			wet_path = malloc(strlen(optarg));
-			memcpy(wet_path, optarg, strlen(optarg));
+			wet_path = optarg;
 			break;
 		case 'o':
-			export_path = malloc(strlen(optarg));
-			memcpy(export_path, optarg, strlen(optarg));
+			export_path = optarg;
 			break;
 		case 's':
 			seed = atoll(optarg);
@@ -72,9 +69,6 @@ int main(int argc, char *argv[])
 	pinfo("exported faust to %s\n", export_path);
 
 	dataset_close(&ds);
-	free(dry_path);
-	free(wet_path);
-	free(export_path);
 
 	return 0;
 

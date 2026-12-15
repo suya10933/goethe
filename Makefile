@@ -6,8 +6,8 @@ BUILD_DIR		:= ./out
 TARGET			:= $(BUILD_DIR)/goethe
 TARGET_TOOLS	:= $(BUILD_DIR)/gen_dry
 
-SRCS			:= log.c export.c data.c rand.c \
-				   units.c model.c train.c goethe.c
+SRCS			:= log.c export.c data.c rand.c adam.c \
+				   bptt.c units.c model.c train.c goethe.c
 TOOLS_SRCS		:= log.c data.c rand.c gen_dry.c
 
 OBJS			= $(SRCS:%.c=$(BUILD_DIR)/%.o)

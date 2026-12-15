@@ -24,7 +24,7 @@ void pinfo(const char *msg, ...)
 	fprintf(stdout, "[INFO] %02ld:%02ld:%02ld - ",
 		t_diff / 3600, (t_diff % 3600) / 60,
 		t_diff % 60);
-	vprintf(msg, args);
+	vfprintf(stdout, msg, args);
 }
 
 void pwarn(const char *msg, ...)
@@ -38,7 +38,7 @@ void pwarn(const char *msg, ...)
 	fprintf(stdout, "[WARN] %02ld:%02ld:%02ld - ",
 		t_diff / 3600, (t_diff % 3600) / 60,
 		t_diff % 60);
-	vprintf(msg, args);
+	vfprintf(stdout, msg, args);
 }
 
 void perro(const char *msg, ...)
@@ -52,5 +52,5 @@ void perro(const char *msg, ...)
 	fprintf(stderr, "[ERRO] %02ld:%02ld:%02ld - ",
 		t_diff / 3600, (t_diff % 3600) / 60,
 		t_diff % 60);
-	vprintf(msg, args);
+	vfprintf(stderr, msg, args);
 }
