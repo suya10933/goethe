@@ -4,23 +4,21 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
+#include <unistd.h>
 
 #include "common.h"
 #include "dr_wav.h"
 #include "data.h"
 #include "log.h"
 
-#undef PATH_MAX
-#define PATH_MAX			32
-
 int main(int argc, char *argv[])
 {
-	int ret;
+	int ret, opt;
 	double *wav[NSEG] = {0};
 	double *dry = NULL;
 	float *frames = NULL;
-	char *path[NSEG];
-	char buf[NSEG][PATH_MAX];
+	char path[NSEG][PATH_MAX];
+	char *path_arg = NULL;
 	unsigned int seg_n[NSEG];
 	unsigned int min_n;
 	unsigned int train_n;
@@ -34,20 +32,25 @@ int main(int argc, char *argv[])
 	format.bitsPerSample	= 32;
 	drwav dw;
 
-	init_log();
-
-	if (argc == NSEG + 1)
-		for (unsigned int seg = 0; seg < NSEG; ++seg)
-			path[seg] = argv[seg + 1];
-	else if (argc == 1) {
-		for (unsigned int seg = 0; seg < NSEG; ++seg) {
-			snprintf(buf[seg], PATH_MAX, "./dry%u.wav", seg);
-			path[seg] = buf[seg];
+	while ((opt = getopt(argc, argv, "p:")) != -1) {
+		switch (opt) {
+		case 'p':
+			path_arg = optarg;
+			break;
+		default:
+			goto usage;
 		}
 	}
-	else
+
+	init_log();
+
+	if (path_arg) {
+		for (unsigned int seg = 0; seg < NSEG; ++seg)
+			snprintf(path[seg], PATH_MAX, "%s/dry%u.wav",
+				path_arg, seg);
+	} else
 		goto usage;
-	
+
 	for (unsigned int seg = 0; seg < NSEG; ++seg) {
 		wav[seg] = load_wav(path[seg], &seg_n[seg]);
 		if (!wav[seg]) {
@@ -111,8 +114,6 @@ free_and_exit:
 	return ret;
 usage:
 	printf("usage: %s "
-		"<DRY_WAV0> <DRY_WAV1> ... <DRY_WAV[NSEG]>\n"
-		"or no args with dry[0..NSEG].wav files in the "
-		"same directory.\n", argv[0]);
+		"-p <PATH_TO_DRY_WAVS>\n", argv[0]);
 	return 1;
 }
