@@ -21,7 +21,7 @@ struct model_state {
 struct ctx {
 	struct unit *u[NU];
 	unsigned int in_off[NU], out_off[NU];
-	struct model_state st[CHUNK_LEN + 1];
+	struct model_state st[BPTT_LEN];
 	double out[CHUNK_LEN], dout[CHUNK_LEN];
 };
 
@@ -77,7 +77,7 @@ void ctx_reset(struct ctx *c)
 	for (int i = 0; i < NU; ++i)
 		if (c->u[i]->ops->reset)
 			c->u[i]->ops->reset(c->u[i]);
-	memset(&c->st[0], 0, sizeof(c->st[0]));
+	memset(c->st, 0, sizeof(c->st));
 }
 
 void ctx_destroy(struct ctx *c)
@@ -96,7 +96,8 @@ static double model_step(struct model *m, struct ctx *c,
 {
 	memcpy(cur->x, prev->y, sizeof(prev->y));
 	cur->x[SRC_TAP] = in;
-	memcpy(&cur->x[SRC_TAP + 1], &prev->x[SRC_TAP], sizeof(double) * (NTAP - 1));
+	memcpy(&cur->x[SRC_TAP + 1], &prev->x[SRC_TAP],
+		sizeof(double) * (NTAP - 1));
 	memset(cur->z, 0, sizeof(cur->z));
 	for (unsigned int src = 0; src < NSRC; ++src)
 		for (unsigned int dst = 0; dst < NDST; ++dst)
@@ -105,14 +106,6 @@ static double model_step(struct model *m, struct ctx *c,
 		c->u[u]->ops->forward(c->u[u], t,
 			&cur->z[c->in_off[u]], &cur->y[c->out_off[u]]);
 	return cur->z[DST_OUT];
-}
-
-static void forward_chunk(struct model *m, struct ctx *c,
-	struct data *d, unsigned int offset)
-{
-	for (unsigned int i = 0; i < CHUNK_LEN; ++i)
-		c->out[i] = model_step(m,  c, &c->st[i], &c->st[i + 1],
-			d->dry[offset + i], offset + i);
 }
 
 static void chunk_backward(struct model *m, struct ctx *c,
@@ -127,16 +120,17 @@ static void chunk_backward(struct model *m, struct ctx *c,
 		if (c->u[i]->ops->backward_begin)
 			c->u[i]->ops->backward_begin(c->u[i]);
 
-	for (unsigned int t = steps; t >= 1; --t) {
-		struct model_state *st = &c->st[t];
+	for (unsigned int t = offset + steps; t-- > offset;) {
+		struct model_state *st = &c->st[t % BPTT_LEN];
 
 		memset(dz, 0, sizeof(dz));
-		dz[DST_OUT] += c->dout[t - 1];
+		if (t >= offset)
+			dz[DST_OUT] += c->dout[t - offset];
 
 		for (int i = 0; i < NU; ++i) {
 			struct unit *u = c->u[i];
 			if (u->ops->backward)
-				u->ops->backward(u, offset + t - 1,
+				u->ops->backward(u, t,
 					&st->z[c->in_off[i]], &st->y[c->out_off[i]],
 					&dy[c->out_off[i]], &dz[c->in_off[i]]);
 		}
@@ -157,21 +151,19 @@ double chunk_bptt(struct model *m, struct ctx *c,
 	struct data *d, unsigned int offset, double *g)
 {
 	double loss;
-	forward_chunk(m, c, d, offset);
+	forward(m, c, d, offset, CHUNK_LEN, c->out);
 	loss = loss_nmse(c, d, offset, CHUNK_LEN);
 	chunk_backward(m, c, offset, CHUNK_LEN, g);
-	c->st[0] = c->st[CHUNK_LEN];
 	return loss;
 }
 
 void forward(struct model *m, struct ctx *c, struct data *d,
 	unsigned int offset, unsigned int steps, double *out)
 {
-	for (unsigned int i = 0; i < steps; ++i) {
-		double y = model_step(m, c, &c->st[0], &c->st[1],
-			d->dry[offset + i], offset + i);
-		c->st[0] = c->st[1];
+	for (unsigned int i = offset; i < offset + steps; ++i) {
+		double y = model_step(m, c, &c->st[(i + BPTT_LEN - 1) % BPTT_LEN],
+			&c->st[i % BPTT_LEN], d->dry[i], i);
 		if (out)
-			out[i] = y;
+			out[i - offset] = y;
 	}
 }

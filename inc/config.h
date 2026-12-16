@@ -28,6 +28,7 @@
 #define NSEG				16
 #define WARM_LEN			48000
 #define CHUNK_LEN			4096
+#define BPTT_LEN			(SAMPLE_RATE*5)
 
 #define LATENCY				6
 
@@ -39,6 +40,6 @@
 #define CLIP_NORM			1.0
 #define MAX_RECOVER			5
 
-#define NTHREAD				12
+#define NTHREAD				16
 
 #endif
