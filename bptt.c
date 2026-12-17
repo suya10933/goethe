@@ -120,7 +120,7 @@ static void chunk_backward(struct model *m, struct ctx *c,
 		if (c->u[i]->ops->backward_begin)
 			c->u[i]->ops->backward_begin(c->u[i]);
 
-	for (unsigned int t = offset + steps; t-- > offset;) {
+	for (unsigned int t = offset + steps; t-- > steps + offset - BPTT_LEN;) {
 		struct model_state *st = &c->st[t % BPTT_LEN];
 
 		memset(dz, 0, sizeof(dz));
