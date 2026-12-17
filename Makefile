@@ -23,7 +23,10 @@ all: $(TARGET) $(TARGET_TOOLS)
 .PHONY: tools
 tools: $(TARGET_TOOLS)
 
-$(OBJS) $(TOOLS_OBJS): $(wildcard inc/*.h)
+inc/config.h:
+	@cp inc/config.def.h $@
+
+$(OBJS) $(TOOLS_OBJS): $(wildcard inc/*.h) inc/config.h
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@

@@ -67,7 +67,7 @@
 	#define PATIENCE			5
 	#define MIN_REL_IMPROVE		(1e-3)
 	#define MAX_RECOVER			3
-#elif TRAIN_PRESET == PRESET_NORMAL
+#elif TRAIN_PRESET == PRESET_THOROUGH
 	#define EPOCHS				120
 	#define LR_INIT				(6e-4)
 	#define LR_DECAY			0.5
