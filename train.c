@@ -97,8 +97,8 @@ static void run_segs(struct trainer *tr, seg_fn fn)
 static void seg_warmup(struct trainer *tr, unsigned int s)
 {
 	ctx_reset(tr->c[s]);
-	forward(tr->m, tr->c[s], tr->d, tr->offset[s], WARM_LEN, NULL);
-	tr->offset[s] += WARM_LEN;
+	forward(tr->m, tr->c[s], tr->d, tr->offset[s], BPTT_LEN, NULL);
+	tr->offset[s] += BPTT_LEN;
 }
 
 static void seg_bptt(struct trainer *tr, unsigned int s)
@@ -129,7 +129,7 @@ static double eval_esr(struct trainer *tr, struct data *d)
 
 	ctx_reset(c);
 	forward(tr->m, c, d, 0, d->n, out);
-	for (unsigned int t = WARM_LEN; t < d->n; ++t) {
+	for (unsigned int t = BPTT_LEN; t < d->n; ++t) {
 		double e = out[t] - d->wet[t];
 		num += e * e;
 		den += d->wet[t] * d->wet[t];
@@ -157,7 +157,7 @@ static double reduce(struct trainer *tr)
 static double train_epoch(struct trainer *tr)
 {
 	unsigned int seg_len = tr->d->n / NSEG;
-	unsigned int nchunk = (seg_len - WARM_LEN - CHUNK_LEN) / CHUNK_LEN;
+	unsigned int nchunk = (seg_len - BPTT_LEN - CHUNK_LEN) / CHUNK_LEN;
 	unsigned int phase = (unsigned int)(urand() * CHUNK_LEN);
 	double lsum = 0;
 

@@ -77,7 +77,7 @@ int dataset_open(struct dataset *ds, char *dry_path, char *wet_path)
 		perro("length differs: dry=%u, wet=%u\n", nd, nw);
 		goto fail;
 	}
-	if (train_n < WARM_LEN + 2 * CHUNK_LEN || valid_n == 0) {
+	if (train_n < BPTT_LEN + 2 * CHUNK_LEN || valid_n == 0) {
 		perro("too short: train %u, valid %u frames per seg.\n",
 			  train_n, valid_n);
 		goto fail;
@@ -94,9 +94,9 @@ int dataset_open(struct dataset *ds, char *dry_path, char *wet_path)
 		.energy = mean_sq(a->wet, split),
 	};
 	ds->valid = (struct data){
-		.dry = a->dry + split - WARM_LEN,
-		.wet = a->wet + split - WARM_LEN,
-		.n = end - split + WARM_LEN,
+		.dry = a->dry + split - BPTT_LEN,
+		.wet = a->wet + split - BPTT_LEN,
+		.n = end - split + BPTT_LEN,
 		.energy = mean_sq(a->wet + split, end - split),
 	};
 	if (ds->train.energy < 1e-12 || ds->valid.energy <1e-12) {
