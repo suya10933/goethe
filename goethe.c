@@ -57,6 +57,7 @@ int main(int argc, char *argv[])
 	init_rand(seed);
 	init_log();
 
+	pinfo("seed: %llu\n", seed);
 	if (dataset_open(&ds, dry_path, wet_path))
 		return 1;
 	model_init_weights(&m);
